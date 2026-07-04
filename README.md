@@ -1,10 +1,10 @@
 ``` markdown
-                               ___________                             
-                               \_   _____/_______________     ____   ____ 
-                                |    __)/  _ \_  __ \__  \   / ___\_/ __ \ 
-                                |     \(  <_> )  | \// __ \_/ /_/  >  ___/ 
-                                \___  / \____/|__|  (____  /\___  / \___  >
-                                    \/                   \//_____/      \/ 
+                           ___________                             
+                           \_   _____/_______________     ____   ____ 
+                            |    __)/  _ \_  __ \__  \   / ___\_/ __ \ 
+                            |     \(  <_> )  | \// __ \_/ /_/  >  ___/ 
+                            \___  / \____/|__|  (____  /\___  / \___  >
+                                \/                   \//_____/      \/ 
 ```
 
 A high-throughput, lock-free MMO engine built with Rust, WebAssembly, and HTML5 Canvas.
@@ -83,3 +83,5 @@ cargo run --release --bin engine-bench
 ## Contributing
 
 This is a personal portfolio project built for my own learning and growth in low-level systems engineering and distributed architecture. As such, **I am not accepting pull requests or external contributions at this time.** However, you are more than welcome to fork the repository, read the code, and experiment with it on your own!
+
+*Read more at https://pratyoosh.me/blogs/forage*
