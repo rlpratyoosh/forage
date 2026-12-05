@@ -3,384 +3,172 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Countless | 2D Evolution</title>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;700&display=swap" rel="stylesheet">
-    <style>
-        :root {
-            --primary: #4CAF50;
-            --bg-glass: rgba(15, 20, 25, 0.75);
-            --border-glass: rgba(255, 255, 255, 0.1);
-        }
-
-        body, html { 
-            margin: 0; padding: 0; width: 100%; height: 100%; 
-            background-color: #0f172a; overflow: hidden; 
-            font-family: 'Outfit', sans-serif; color: #fff; 
-        }
-        #gameCanvas { 
-            display: block; width: 100vw; height: 100vh; 
-            /* Antialiasing is fine for smooth shapes */
-        }
-
-        #ui-layer { 
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%; 
-            pointer-events: none; display: flex; flex-direction: column; 
-            justify-content: space-between; padding: 30px; box-sizing: border-box; 
-        }
-
-        .glass-panel {
-            background: var(--bg-glass);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid var(--border-glass);
-            border-radius: 12px;
-            padding: 20px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-            pointer-events: auto;
-        }
-
-        .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            pointer-events: none;
-        }
-
-        .hud-title { 
-            font-size: 24px; font-weight: 700; letter-spacing: 2px;
-            background: linear-gradient(135deg, #4CAF50, #2E7D32);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 5px;
-        }
-        
-        .hud-status { 
-            font-size: 14px; color: #aaa; font-weight: 300; letter-spacing: 1px;
-            display: flex; align-items: center; gap: 8px;
-        }
-
-        .status-dot {
-            width: 8px; height: 8px; border-radius: 50%;
-            background: #ff3333;
-            box-shadow: 0 0 8px #ff3333;
-            transition: background 0.3s, box-shadow 0.3s;
-        }
-
-        .status-dot.connected {
-            background: #4CAF50;
-            box-shadow: 0 0 8px #4CAF50;
-        }
-
-        .control-panel {
-            width: 260px;
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-        }
-
-        .panel-title {
-            font-size: 13px; color: #888; font-weight: 700; letter-spacing: 1.5px;
-            text-transform: uppercase;
-        }
-
-        input[type=range] {
-            -webkit-appearance: none;
-            width: 100%;
-            background: transparent;
-        }
-        input[type=range]::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            height: 16px; width: 16px; border-radius: 50%;
-            background: var(--primary);
-            cursor: pointer; margin-top: -6px;
-            box-shadow: 0 0 10px rgba(76, 175, 80, 0.5);
-        }
-        input[type=range]::-webkit-slider-runnable-track {
-            width: 100%; height: 4px; cursor: pointer;
-            background: rgba(255, 255, 255, 0.1); border-radius: 2px;
-        }
-
-        .flex-row { display: flex; justify-content: space-between; align-items: center; }
-        .val-badge { background: rgba(76, 175, 80, 0.2); color: #4CAF50; padding: 4px 8px; border-radius: 4px; font-weight: 700; font-size: 14px;}
-
-        button {
-            width: 100%; padding: 12px; background: var(--primary);
-            border: none; border-radius: 6px; color: #fff; cursor: pointer;
-            font-family: 'Outfit', sans-serif; font-weight: 700; letter-spacing: 1px;
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-            text-transform: uppercase;
-        }
-        button:hover {
-            background: #45a049; transform: translateY(-2px);
-            box-shadow: 0 4px 15px rgba(76, 175, 80, 0.4);
-        }
-        button:active { transform: translateY(0); }
-
-        .hint { font-size: 11px; color: #666; text-align: center; margin-top: 5px; font-weight: 500;}
-
-        #loading { 
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            background: #0f172a; display: flex; justify-content: center; align-items: center;
-            font-size: 20px; font-weight: 300; letter-spacing: 6px; color: #4CAF50; 
-            z-index: 100; transition: opacity 0.8s ease, visibility 0.8s;
-        }
-        
-        .pulse { animation: pulsate 1.5s infinite alternate; }
-        @keyframes pulsate { from { opacity: 0.4; } to { opacity: 1; text-shadow: 0 0 15px rgba(76, 175, 80, 0.5); } }
-    </style>
+    <title>Forage | Colony Ecosystem</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
     <canvas id="gameCanvas"></canvas>
 
     <div id="ui-layer">
-        <div class="header">
-            <div class="glass-panel" style="pointer-events: none;">
-                <div class="hud-title">FORAGE</div>
-                <div class="hud-status">
-                    <div class="status-dot" id="status-dot"></div>
-                    <span id="status-text">INITIALIZING ENGINE...</span>
+        <div class="top-row">
+            <section class="hud-panel identity-card" aria-label="Colony telemetry">
+                <div class="brand-row">
+                    <div class="brand-lockup">
+                        <div class="brand-crest" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <ellipse cx="12" cy="16.5" rx="3.2" ry="4" />
+                                <ellipse cx="12" cy="10.2" rx="2.1" ry="2.4" />
+                                <circle cx="12" cy="5.6" r="2.1" />
+                                <path d="M10.4 4.1 8 2M13.6 4.1 16 2" />
+                                <path d="M9.8 9.6 5.5 7.5M14.2 9.6 18.5 7.5" />
+                                <path d="M9.6 11.4 5 12.2M14.4 11.4 19 12.2" />
+                                <path d="M9.6 14 5.8 17.5M14.4 14 18.2 17.5" />
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="brand-title">FORAGE</div>
+                            <div class="status-row">
+                                <span class="status-dot" id="status-dot" data-tone="pending"></span>
+                                <span id="status-text">Connecting to Colony...</span>
+                            </div>
+                        </div>
+                    </div>
+                    <span class="colony-badge" id="colony-badge" hidden>Nest #1</span>
+                    <button class="reconnect-btn" id="reconnect-btn" hidden>Reconnect</button>
                 </div>
-            </div>
+
+                <div class="telemetry-strip">
+                    <div class="metric">
+                        <span class="metric-label">Ants</span>
+                        <span class="metric-value" id="metric-ants">0</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Biomass</span>
+                        <span class="metric-value" id="metric-food">0</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Tick</span>
+                        <span class="metric-value" id="metric-tick">0</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">FPS</span>
+                        <span class="metric-value" id="metric-fps">60</span>
+                    </div>
+                </div>
+            </section>
+
+            <aside class="hud-panel radar-card" aria-label="Territory radar">
+                <div class="minimap-frame">
+                    <canvas id="minimap-canvas" width="152" height="152"></canvas>
+                </div>
+                <div class="radar-footer">
+                    <span class="zoom-readout" id="zoom-readout">90%</span>
+                    <div class="zoom-actions">
+                        <button class="icon-btn compact" id="zoom-out" title="Zoom out" aria-label="Zoom out">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                <path d="M5 12h14" />
+                            </svg>
+                        </button>
+                        <button class="icon-btn compact" id="zoom-in" title="Zoom in" aria-label="Zoom in">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                <path d="M12 5v14M5 12h14" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </aside>
         </div>
-        
-        <div class="glass-panel control-panel">
-            <div class="panel-title">Ecosystem Controls</div>
-            
-            <div>
-                <div class="flex-row" style="margin-bottom: 10px;">
-                    <span style="font-size: 13px; color: #aaa;">Food Drop Yield</span>
-                    <span class="val-badge" id="foodAmountLabel">100</span>
+
+        <div class="bottom-row">
+            <div class="hud-panel command-dock" role="toolbar" aria-label="Simulation controls">
+                <div class="dock-group">
+                    <button class="seg-btn is-active" id="tool-pan" title="Pan camera (1)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M18 11V6a2 2 0 0 0-4 0v5" />
+                            <path d="M14 10V4a2 2 0 0 0-4 0v6" />
+                            <path d="M10 10.5V6a2 2 0 0 0-4 0v8" />
+                            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.5L3.3 16a2 2 0 0 1 2.9-2.8L8 15" />
+                        </svg>
+                        Pan
+                    </button>
+                    <button class="seg-btn" id="tool-forage" title="Drop food (2)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 22c4.5 0 8-3.2 8-7.5C20 9.5 14 4.5 12 2c-2 2.5-8 7.5-8 12.5C4 18.8 7.5 22 12 22Z" />
+                            <path d="M12 12v6" />
+                        </svg>
+                        Forage
+                    </button>
                 </div>
-                <input type="range" id="foodAmount" min="2" max="254" step="2" value="100">
+
+                <span class="dock-divider"></span>
+
+                <div class="yield-control">
+                    <span class="yield-label">Yield</span>
+                    <input type="range" id="food-amount" min="2" max="254" step="2" value="100" aria-label="Food drop yield">
+                    <span class="yield-badge" id="food-amount-label">100</span>
+                    <div class="preset-group">
+                        <button class="preset-btn" data-yield="24" title="Small morsel">S</button>
+                        <button class="preset-btn is-active" data-yield="100" title="Standard cluster">M</button>
+                        <button class="preset-btn" data-yield="254" title="Rich bloom">L</button>
+                    </div>
+                </div>
+
+                <span class="dock-divider"></span>
+
+                <div class="dock-group">
+                    <button class="icon-btn is-active" id="toggle-trails" title="Toggle scent trails (T)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 17c4-4 5-10 9-10s5 6 9 10" />
+                            <circle cx="12" cy="7" r="1.5" />
+                        </svg>
+                        Trails
+                    </button>
+                    <button class="icon-btn is-active" id="toggle-grid" title="Toggle territory grid (G)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                            <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+                        </svg>
+                        Grid
+                    </button>
+                    <button class="icon-btn" id="toggle-zen" title="Hide HUD (H)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                        </svg>
+                    </button>
+                </div>
+
+                <span class="dock-divider"></span>
+
+                <button class="nest-btn" id="home-btn" title="Fly back to nest (Space)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="8" />
+                        <circle cx="12" cy="12" r="2.5" />
+                        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                    </svg>
+                    Nest
+                </button>
             </div>
 
-            <div class="hint" style="margin-top: 10px; margin-bottom: 5px;">Right-click anywhere on the map to spawn food</div>
-            <button id="homeBtn" style="background: #2196F3;">Go Back to Nest</button>
+            <div class="shortcut-bar">
+                <span><kbd>Drag</kbd> Pan</span>
+                <span><kbd>Scroll</kbd> Zoom</span>
+                <span><kbd>Right-click</kbd> Drop Food</span>
+                <span><kbd>WASD</kbd> Move</span>
+                <span><kbd>Space</kbd> Nest</span>
+                <span><kbd>H</kbd> Zen</span>
+            </div>
         </div>
     </div>
-    
-    <div id="loading"><span class="pulse">SYNTHESIZING WORLD...</span></div>
 
-    <script type="module">
-        import init, { GameClient } from './pkg/forage_client.js';
+    <button class="zen-restore" id="zen-restore" title="Show HUD (H)">Show HUD</button>
 
-        async function boot() {
-            try {
-                const wasm = await init();
+    <div id="loading">
+        <div class="loading-ring" aria-hidden="true"></div>
+        <span id="loading-label">Synchronizing World</span>
+    </div>
 
-                const loader = document.getElementById('loading');
-                loader.style.opacity = '0';
-                setTimeout(() => loader.style.visibility = 'hidden', 800);
-
-                document.getElementById('status-text').innerText = 'LINK ESTABLISHED';
-                document.getElementById('status-dot').classList.add('connected');
-
-                const canvas = document.getElementById('gameCanvas');
-                const ctx = canvas.getContext('2d', { alpha: false }); 
-
-                function resize() {
-                    canvas.width = window.innerWidth;
-                    canvas.height = window.innerHeight;
-                }
-                window.addEventListener('resize', resize);
-                resize();
-
-                const wsUrl = `ws://${window.location.host}/join`;
-                const client = new GameClient(wsUrl);
-
-                let camX = null;
-                let camY = null;
-                let zoom = 1.0;
-                const keys = {};
-
-                window.addEventListener('keydown', e => keys[e.key] = true);
-                window.addEventListener('keyup', e => keys[e.key] = false);
-
-                const foodSlider = document.getElementById('foodAmount');
-                const foodLabel = document.getElementById('foodAmountLabel');
-                const homeBtn = document.getElementById('homeBtn');
-
-                homeBtn.addEventListener('click', () => {
-                    if (client.is_ready()) {
-                        camX = client.get_initial_cam_x() - (canvas.width / 2) / zoom;
-                        camY = client.get_initial_cam_y() - (canvas.height / 2) / zoom;
-                    }
-                });
-
-                foodSlider.addEventListener('input', (e) => {
-                    foodLabel.innerText = e.target.value;
-                });
-
-                window.addEventListener('contextmenu', e => {
-                    e.preventDefault();
-                    if (camX !== null && camY !== null) {
-                        const amount = parseInt(foodSlider.value, 10);
-                        const worldX = camX + (e.clientX / zoom);
-                        const worldY = camY + (e.clientY / zoom);
-                        client.spawn_food(worldX, worldY, amount);
-                    }
-                });
-
-                window.addEventListener('wheel', e => {
-                    const zoomFactor = 1.1;
-                    const oldZoom = zoom;
-                    if (e.deltaY < 0) {
-                        zoom *= zoomFactor;
-                    } else {
-                        zoom /= zoomFactor;
-                    }
-                    zoom = Math.max(0.05, Math.min(zoom, 15.0));
-
-                    const centerX = canvas.width / 2;
-                    const centerY = canvas.height / 2;
-
-                    if (camX !== null && camY !== null) {
-                        camX += (centerX / oldZoom) - (centerX / zoom);
-                        camY += (centerY / oldZoom) - (centerY / zoom);
-                    }
-                });
-
-                function loop() {
-                    if (camX === null && client.is_ready()) {
-                        camX = client.get_initial_cam_x() - (canvas.width / 2) / zoom;
-                        camY = client.get_initial_cam_y() - (canvas.height / 2) / zoom;
-                    }
-
-                    if (camX === null) {
-                        requestAnimationFrame(loop);
-                        return;
-                    }
-
-                    const speed = 15.0 / zoom;
-                    if (keys['ArrowUp'] || keys['w']) camY -= speed;
-                    if (keys['ArrowDown'] || keys['s']) camY += speed;
-                    if (keys['ArrowLeft'] || keys['a']) camX -= speed;
-                    if (keys['ArrowRight'] || keys['d']) camX += speed;
-
-                    const viewportWidth = canvas.width / zoom;
-                    const viewportHeight = canvas.height / zoom;
-                    client.update_render_state(camX, camY, viewportWidth, viewportHeight);
-
-                    // Draw Water Background
-                    ctx.fillStyle = '#0f1f38'; 
-                    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-                    ctx.save();
-                    ctx.scale(zoom, zoom);
-                    ctx.translate(-camX, -camY);
-
-                    let mapSize = client.get_map_width_pixels();
-                    
-                    // Draw Land Mass
-                    ctx.fillStyle = '#2c3e2e'; // Lush dark green land
-                    ctx.fillRect(0, 0, mapSize, mapSize);
-                    
-                    // Draw Shoreline Sand Border
-                    ctx.strokeStyle = '#c2b280';
-                    ctx.lineWidth = 12;
-                    ctx.strokeRect(0, 0, mapSize, mapSize);
-
-                    // Grid lines for scale (subtle)
-                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.02)';
-                    ctx.lineWidth = 1;
-                    ctx.beginPath();
-                    for(let i=0; i<mapSize; i+=256) {
-                        ctx.moveTo(i, 0); ctx.lineTo(i, mapSize);
-                        ctx.moveTo(0, i); ctx.lineTo(mapSize, i);
-                    }
-                    ctx.stroke();
-
-                    const pointer = client.get_buffer_pointer() / 4; 
-                    const length = client.get_buffer_length();
-
-                    const f32View = new Float32Array(wasm.memory.buffer);
-                    const u32View = new Uint32Array(wasm.memory.buffer);
-
-                    for (let i = 0; i < length; i += 3) {
-                        let x = f32View[pointer + i];
-                        let y = f32View[pointer + i + 1];
-                        let colorInt = u32View[pointer + i + 2];
-
-                        let r = (colorInt >>> 24) & 255;
-                        let g = (colorInt >>> 16) & 255;
-                        let b = (colorInt >>> 8) & 255;
-                        let a = (colorInt & 255) / 255.0;
-
-                        if (r === 0 && g === 0 && b === 0 && a === 1.0) {
-                            // Ant: sleek capsule/dot shape
-                            ctx.fillStyle = '#111';
-                            ctx.beginPath();
-                            ctx.ellipse(x + 16, y + 16, 6, 4, 0, 0, Math.PI * 2);
-                            ctx.fill();
-                        } else if (r === 0 && g === 255 && b === 255) {
-                            // Pheromone: soft cyan glow, large radius for continuous path
-                            ctx.fillStyle = `rgba(0, 220, 255, ${a * 0.5})`;
-                            ctx.beginPath();
-                            ctx.arc(x + 16, y + 16, 24, 0, Math.PI * 2);
-                            ctx.fill();
-                        } else if (r === 0 && g === 255 && b === 0) {
-                            // Food: organic green pellet, scattered and much larger
-                            let fx = x + 16 + Math.sin(x * 0.13 + y * 0.07) * 12;
-                            let fy = y + 16 + Math.cos(y * 0.11 + x * 0.09) * 12;
-
-                            ctx.fillStyle = '#4CAF50';
-                            ctx.strokeStyle = '#2E7D32';
-                            ctx.lineWidth = 2;
-                            let radius = 12 + (a * 16); // Scale up size significantly
-                            ctx.beginPath();
-                            ctx.arc(fx, fy, radius, 0, Math.PI * 2);
-                            ctx.fill();
-                            ctx.stroke();
-                        } else if (r === 255 && g === 215 && b === 0) {
-                            // Own Nest: Golden Crater
-                            ctx.fillStyle = '#4a332a';
-                            ctx.beginPath();
-                            ctx.arc(x + 16, y + 16, 64, 0, Math.PI * 2);
-                            ctx.fill();
-                            ctx.fillStyle = '#2a1a14';
-                            ctx.beginPath();
-                            ctx.arc(x + 16, y + 16, 24, 0, Math.PI * 2);
-                            ctx.fill();
-                            ctx.strokeStyle = 'rgba(255, 215, 0, 0.9)';
-                            ctx.lineWidth = 4;
-                            ctx.stroke();
-                        } else if (r === 80 && g === 80 && b === 80) {
-                            // Enemy Nest: Red Crater
-                            ctx.fillStyle = '#4a332a';
-                            ctx.beginPath();
-                            ctx.arc(x + 16, y + 16, 64, 0, Math.PI * 2);
-                            ctx.fill();
-                            ctx.fillStyle = '#2a1a14';
-                            ctx.beginPath();
-                            ctx.arc(x + 16, y + 16, 24, 0, Math.PI * 2);
-                            ctx.fill();
-                            ctx.strokeStyle = 'rgba(255, 50, 50, 0.8)';
-                            ctx.lineWidth = 4;
-                            ctx.stroke();
-                        } else {
-                            // Fallback
-                            ctx.fillStyle = `rgba(${r},${g},${b},${a})`;
-                            ctx.fillRect(x, y, 32, 32); 
-                        }
-                    }
-
-                    ctx.restore();
-                    requestAnimationFrame(loop);
-                }
-
-                requestAnimationFrame(loop);
-
-            } catch (error) {
-                console.error("WASM Boot Failure:", error);
-                document.getElementById('status-text').innerText = 'CRITICAL FAILURE';
-                document.getElementById('status-text').style.color = '#ff3333';
-                document.getElementById('status-dot').style.background = '#ff3333';
-                document.getElementById('loading').innerHTML = 'WASM MODULE NOT FOUND';
-                document.getElementById('loading').style.color = '#ff3333';
-            }
-        }
-
-        boot();
-    </script>
+    <script type="module" src="./js/main.js"></script>
 </body>
 </html>
