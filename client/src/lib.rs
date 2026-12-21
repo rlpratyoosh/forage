@@ -1,4 +1,4 @@
-use forage_network::{ClientPacket, ServerPacket};
+use forage_network::{ClientPacket, Error as NetError, ServerPacket};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -9,6 +9,20 @@ const CHUNK_CELLS: usize = 32;
 const CHUNK_AREA: usize = CHUNK_CELLS * CHUNK_CELLS;
 const CHUNK_PIXELS: f32 = 1024.0;
 const CELL_PIXELS: f32 = 32.0;
+
+const ERR_NONE: u8 = 0;
+const ERR_SERVER_FULL: u8 = 1;
+const ERR_BAD_REQUEST: u8 = 2;
+const ERR_INVALID_REQUEST: u8 = 3;
+const ERR_ENGINE_FAILURE: u8 = 4;
+const ERR_SERVER_FAILURE: u8 = 5;
+const ERR_CONNECTION: u8 = 6;
+const ERR_LINK_CLOSED: u8 = 7;
+
+enum DecodedMessage {
+    Packet(ServerPacket),
+    Error(NetError),
+}
 
 #[derive(Clone, Copy)]
 struct AntTransition {
@@ -31,6 +45,10 @@ struct ClientChunk {
 
 struct ClientState {
     connection_state: u8,
+    fatal_error_code: u8,
+    notice_code: u8,
+    notice_seq: u32,
+    close_code: u16,
     nest_idx: u32,
     map_area: u64,
     no_of_chunks: u32,
@@ -59,6 +77,10 @@ impl Default for ClientState {
     fn default() -> Self {
         Self {
             connection_state: 0,
+            fatal_error_code: ERR_NONE,
+            notice_code: ERR_NONE,
+            notice_seq: 0,
+            close_code: 0,
             nest_idx: 0,
             map_area: 0,
             no_of_chunks: 0,
@@ -104,32 +126,51 @@ impl GameClient {
         let onopen_socket = socket.clone();
         let onopen_state = Rc::clone(&state);
         let onopen_callback = Closure::<dyn FnMut(web_sys::Event)>::wrap(Box::new(move |_| {
-            onopen_state.borrow_mut().connection_state = 1;
             let packet = ClientPacket::Join;
-            if let Ok(bytes) = wincode::serialize(&packet) {
-                let _ = onopen_socket.send_with_u8_array(&bytes);
+            let sent = wincode::serialize(&packet)
+                .ok()
+                .and_then(|bytes| onopen_socket.send_with_u8_array(&bytes).ok())
+                .is_some();
+            if sent {
+                onopen_state.borrow_mut().connection_state = 1;
+            } else {
+                let mut mutable_state = onopen_state.borrow_mut();
+                mutable_state.fatal_error_code = ERR_CONNECTION;
+                mutable_state.connection_state = 4;
+                drop(mutable_state);
+                let _ = onopen_socket.close();
             }
         }));
         socket.set_onopen(Some(onopen_callback.as_ref().unchecked_ref()));
         onopen_callback.forget();
 
         let onclose_state = Rc::clone(&state);
-        let onclose_callback = Closure::<dyn FnMut(web_sys::Event)>::wrap(Box::new(move |_| {
-            let mut mutable_state = onclose_state.borrow_mut();
-            if mutable_state.connection_state != 4 {
-                mutable_state.connection_state = 3;
-            }
-        }));
+        let onclose_callback =
+            Closure::<dyn FnMut(web_sys::CloseEvent)>::wrap(Box::new(move |e: web_sys::CloseEvent| {
+                let mut mutable_state = onclose_state.borrow_mut();
+                mutable_state.close_code = e.code();
+                if mutable_state.fatal_error_code == ERR_NONE {
+                    mutable_state.fatal_error_code = ERR_LINK_CLOSED;
+                }
+                if mutable_state.connection_state != 4 {
+                    mutable_state.connection_state = 3;
+                }
+            }));
         socket.set_onclose(Some(onclose_callback.as_ref().unchecked_ref()));
         onclose_callback.forget();
 
         let onerror_state = Rc::clone(&state);
         let onerror_callback = Closure::<dyn FnMut(web_sys::Event)>::wrap(Box::new(move |_| {
-            onerror_state.borrow_mut().connection_state = 4;
+            let mut mutable_state = onerror_state.borrow_mut();
+            mutable_state.connection_state = 4;
+            if mutable_state.fatal_error_code == ERR_NONE {
+                mutable_state.fatal_error_code = ERR_CONNECTION;
+            }
         }));
         socket.set_onerror(Some(onerror_callback.as_ref().unchecked_ref()));
         onerror_callback.forget();
 
+        let onmessage_socket = socket.clone();
         let closure_state = Rc::clone(&state);
         let onmessage_callback = Closure::<dyn FnMut(web_sys::MessageEvent)>::wrap(Box::new(
             move |e: web_sys::MessageEvent| {
@@ -137,59 +178,99 @@ impl GameClient {
                     return;
                 };
                 let raw_bytes = js_sys::Uint8Array::new(&array_buffer).to_vec();
-                let Ok(server_packet) = wincode::deserialize::<ServerPacket>(&raw_bytes) else {
+                let Some(decoded) = decode_server_message(&raw_bytes) else {
                     return;
                 };
 
-                let mut mutable_state = closure_state.borrow_mut();
-                let mutable_state = &mut *mutable_state;
+                let should_close = {
+                    let mut mutable_state = closure_state.borrow_mut();
+                    let mutable_state = &mut *mutable_state;
 
-                match server_packet {
-                    ServerPacket::Welcome {
-                        nest_idx,
-                        map_area,
-                        no_of_chunks,
-                        chunks_per_player,
-                        snapshots,
-                    } => {
-                        mutable_state.connection_state = 2;
-                        mutable_state.nest_idx = nest_idx;
-                        mutable_state.map_area = map_area;
-                        mutable_state.no_of_chunks = no_of_chunks;
-                        mutable_state.chunks_per_player = chunks_per_player;
-                        mutable_state.last_tick_time = js_sys::Date::now();
-                        for snapshot in snapshots {
-                            if snapshot.tick_count > mutable_state.tick_count {
-                                mutable_state.tick_count = snapshot.tick_count;
+                    match decoded {
+                        DecodedMessage::Error(err) => apply_server_error(mutable_state, err),
+                        DecodedMessage::Packet(server_packet) => {
+                            if mutable_state.connection_state >= 3 {
+                                false
+                            } else {
+                                match server_packet {
+                                    ServerPacket::Welcome {
+                                        nest_idx,
+                                        map_area,
+                                        no_of_chunks,
+                                        chunks_per_player,
+                                        snapshots,
+                                    } => {
+                                        let map_w = no_of_chunks.isqrt();
+                                        let territory_w = chunks_per_player.isqrt() as u32;
+                                        if map_area == 0
+                                            || map_w == 0
+                                            || territory_w == 0
+                                            || map_w < territory_w
+                                        {
+                                            mutable_state.fatal_error_code = ERR_SERVER_FAILURE;
+                                            mutable_state.connection_state = 4;
+                                            true
+                                        } else {
+                                            mutable_state.connection_state = 2;
+                                            mutable_state.fatal_error_code = ERR_NONE;
+                                            mutable_state.nest_idx = nest_idx;
+                                            mutable_state.map_area = map_area;
+                                            mutable_state.no_of_chunks = no_of_chunks;
+                                            mutable_state.chunks_per_player = chunks_per_player;
+                                            mutable_state.last_tick_time = js_sys::Date::now();
+                                            for snapshot in snapshots {
+                                                if snapshot.tick_count > mutable_state.tick_count {
+                                                    mutable_state.tick_count = snapshot.tick_count;
+                                                }
+                                                let client_chunk =
+                                                    build_chunk_from_snapshot(snapshot);
+                                                mutable_state
+                                                    .chunks
+                                                    .insert(client_chunk.0, client_chunk.1);
+                                            }
+                                            false
+                                        }
+                                    }
+
+                                    ServerPacket::Snapshot(snapshot) => {
+                                        mutable_state.tick_count = snapshot.tick_count;
+                                        let (chunk_idx, client_chunk) =
+                                            build_chunk_from_snapshot(snapshot);
+                                        mutable_state.chunks.insert(chunk_idx, client_chunk);
+                                        false
+                                    }
+
+                                    ServerPacket::Delta(delta) => {
+                                        let now = js_sys::Date::now();
+                                        if delta.tick_count > mutable_state.tick_count {
+                                            let elapsed = now - mutable_state.last_tick_time;
+                                            if mutable_state.last_tick_time > 0.0
+                                                && elapsed > 45.0
+                                                && elapsed < 250.0
+                                            {
+                                                mutable_state.tick_duration_ms =
+                                                    mutable_state.tick_duration_ms * 0.75
+                                                        + elapsed * 0.25;
+                                            }
+                                            mutable_state.last_tick_time = now;
+                                            mutable_state.tick_count = delta.tick_count;
+                                        }
+
+                                        if let Some(client_chunk) =
+                                            mutable_state.chunks.get_mut(&delta.chunk_idx)
+                                        {
+                                            apply_chunk_delta(client_chunk, delta);
+                                        }
+                                        false
+                                    }
+                                }
                             }
-                            let client_chunk = build_chunk_from_snapshot(snapshot);
-                            mutable_state.chunks.insert(client_chunk.0, client_chunk.1);
                         }
                     }
+                };
 
-                    ServerPacket::Snapshot(snapshot) => {
-                        mutable_state.tick_count = snapshot.tick_count;
-                        let (chunk_idx, client_chunk) = build_chunk_from_snapshot(snapshot);
-                        mutable_state.chunks.insert(chunk_idx, client_chunk);
-                    }
-
-                    ServerPacket::Delta(delta) => {
-                        let now = js_sys::Date::now();
-                        if delta.tick_count > mutable_state.tick_count {
-                            let elapsed = now - mutable_state.last_tick_time;
-                            if mutable_state.last_tick_time > 0.0 && elapsed > 45.0 && elapsed < 250.0
-                            {
-                                mutable_state.tick_duration_ms =
-                                    mutable_state.tick_duration_ms * 0.75 + elapsed * 0.25;
-                            }
-                            mutable_state.last_tick_time = now;
-                            mutable_state.tick_count = delta.tick_count;
-                        }
-
-                        if let Some(client_chunk) = mutable_state.chunks.get_mut(&delta.chunk_idx) {
-                            apply_chunk_delta(client_chunk, delta);
-                        }
-                    }
+                if should_close {
+                    let _ = onmessage_socket.close();
                 }
             },
         ));
@@ -207,6 +288,22 @@ impl GameClient {
         self.state.borrow().connection_state
     }
 
+    pub fn error_code(&self) -> u8 {
+        self.state.borrow().fatal_error_code
+    }
+
+    pub fn notice_code(&self) -> u8 {
+        self.state.borrow().notice_code
+    }
+
+    pub fn notice_seq(&self) -> u32 {
+        self.state.borrow().notice_seq
+    }
+
+    pub fn close_code(&self) -> u16 {
+        self.state.borrow().close_code
+    }
+
     pub fn is_ready(&self) -> bool {
         self.state.borrow().map_area > 0
     }
@@ -218,6 +315,9 @@ impl GameClient {
         }
         let map_width_chunks = state.no_of_chunks.isqrt() as i32;
         let territory_width = state.chunks_per_player.isqrt() as i32;
+        if territory_width == 0 || map_width_chunks < territory_width {
+            return 0.0;
+        }
         let territory_col = (state.nest_idx as i32) % (map_width_chunks / territory_width);
         (territory_col * territory_width) as f64 * CHUNK_PIXELS as f64 + 16.0
     }
@@ -229,6 +329,9 @@ impl GameClient {
         }
         let map_width_chunks = state.no_of_chunks.isqrt() as i32;
         let territory_width = state.chunks_per_player.isqrt() as i32;
+        if territory_width == 0 || map_width_chunks < territory_width {
+            return 0.0;
+        }
         let territory_row = (state.nest_idx as i32) / (map_width_chunks / territory_width);
         (territory_row * territory_width) as f64 * CHUNK_PIXELS as f64 + 16.0
     }
@@ -277,13 +380,17 @@ impl GameClient {
         (state.no_of_chunks.isqrt() as f32) * CHUNK_PIXELS
     }
 
-    pub fn spawn_food(&self, x: f64, y: f64, amount: u8) {
+    pub fn spawn_food(&self, x: f64, y: f64, amount: u8) -> bool {
+        if self.socket.ready_state() != web_sys::WebSocket::OPEN {
+            return false;
+        }
+
         let chunk_col = (x / CHUNK_PIXELS as f64).floor() as i32;
         let chunk_row = (y / CHUNK_PIXELS as f64).floor() as i32;
 
         let state = self.state.borrow();
-        if state.no_of_chunks == 0 {
-            return;
+        if state.connection_state != 2 || state.no_of_chunks == 0 {
+            return false;
         }
         let map_width_chunks = state.no_of_chunks.isqrt() as i32;
 
@@ -292,7 +399,7 @@ impl GameClient {
             || chunk_col >= map_width_chunks
             || chunk_row >= map_width_chunks
         {
-            return;
+            return false;
         }
 
         let chunk_idx = (chunk_row * map_width_chunks + chunk_col) as u32;
@@ -310,7 +417,9 @@ impl GameClient {
         };
 
         if let Ok(bytes) = wincode::serialize(&packet) {
-            let _ = self.socket.send_with_u8_array(&bytes);
+            self.socket.send_with_u8_array(&bytes).is_ok()
+        } else {
+            false
         }
     }
 
@@ -386,12 +495,15 @@ impl GameClient {
         }
 
         let side = state.no_of_chunks.isqrt() as usize;
+        let territory_width = state.chunks_per_player.isqrt() as usize;
+        if side == 0 || territory_width == 0 || side < territory_width {
+            return;
+        }
         let expected_len = side * side * 4;
         if state.minimap_rgba.len() != expected_len {
             state.minimap_rgba.resize(expected_len, 0);
         }
 
-        let territory_width = state.chunks_per_player.isqrt() as usize;
         let own_col = (state.nest_idx as usize) % (side / territory_width);
         let own_row = (state.nest_idx as usize) / (side / territory_width);
         let own_c0 = own_col * territory_width;
@@ -501,13 +613,17 @@ impl GameClient {
             }
         }
 
-        if needed_chunks != self.last_requested_chunks {
-            self.last_requested_chunks = needed_chunks.clone();
+        if needed_chunks != self.last_requested_chunks
+            && state.connection_state == 2
+            && self.socket.ready_state() == web_sys::WebSocket::OPEN
+        {
             let packet = ClientPacket::UpdateViewport {
-                chunks: needed_chunks,
+                chunks: needed_chunks.clone(),
             };
             if let Ok(bytes) = wincode::serialize(&packet) {
-                let _ = self.socket.send_with_u8_array(&bytes);
+                if self.socket.send_with_u8_array(&bytes).is_ok() {
+                    self.last_requested_chunks = needed_chunks;
+                }
             }
         }
 
@@ -667,10 +783,66 @@ impl GameClient {
     }
 }
 
+fn decode_server_message(raw_bytes: &[u8]) -> Option<DecodedMessage> {
+    if let Ok(packet) = wincode::deserialize::<ServerPacket>(raw_bytes) {
+        return Some(DecodedMessage::Packet(packet));
+    }
+    if raw_bytes.len() == 4 {
+        if let Ok(err) = wincode::deserialize::<NetError>(raw_bytes) {
+            return Some(DecodedMessage::Error(err));
+        }
+    }
+    None
+}
+
+fn apply_server_error(state: &mut ClientState, err: NetError) -> bool {
+    match err {
+        NetError::ServerFull => {
+            state.fatal_error_code = ERR_SERVER_FULL;
+            state.connection_state = 4;
+            true
+        }
+        NetError::EngineFailure => {
+            state.fatal_error_code = ERR_ENGINE_FAILURE;
+            state.connection_state = 4;
+            true
+        }
+        NetError::ServerFailure => {
+            state.fatal_error_code = ERR_SERVER_FAILURE;
+            state.connection_state = 4;
+            true
+        }
+        NetError::BadRequest => {
+            if state.map_area == 0 {
+                state.fatal_error_code = ERR_BAD_REQUEST;
+                state.connection_state = 4;
+                true
+            } else {
+                state.notice_code = ERR_BAD_REQUEST;
+                state.notice_seq = state.notice_seq.wrapping_add(1);
+                false
+            }
+        }
+        NetError::InvalidRequest => {
+            if state.map_area == 0 {
+                state.fatal_error_code = ERR_INVALID_REQUEST;
+                state.connection_state = 4;
+                true
+            } else {
+                state.notice_code = ERR_INVALID_REQUEST;
+                state.notice_seq = state.notice_seq.wrapping_add(1);
+                false
+            }
+        }
+    }
+}
+
 fn build_chunk_from_snapshot(snapshot: forage_network::ChunkSnapshot) -> (u32, ClientChunk) {
     let mut food_quantities = [0u8; CHUNK_AREA];
     for (idx, quantity) in snapshot.food_quantities {
-        food_quantities[idx as usize] = quantity;
+        if let Some(slot) = food_quantities.get_mut(idx as usize) {
+            *slot = quantity;
+        }
     }
 
     let mut cell_angles = [0.0f32; CHUNK_AREA];
@@ -833,7 +1005,9 @@ fn apply_chunk_delta(client_chunk: &mut ClientChunk, delta: forage_network::Chun
     }
 
     for (idx, quantity) in delta.dirty_food {
-        client_chunk.food_quantities[idx as usize] = quantity;
+        if let Some(slot) = client_chunk.food_quantities.get_mut(idx as usize) {
+            *slot = quantity;
+        }
     }
 }
 
@@ -872,6 +1046,10 @@ fn pheromone_color(t: f32) -> (u8, u8, u8, u8) {
 
 impl Drop for GameClient {
     fn drop(&mut self) {
+        self.socket.set_onopen(None);
+        self.socket.set_onclose(None);
+        self.socket.set_onerror(None);
+        self.socket.set_onmessage(None);
         let _ = self.socket.close();
     }
 }
@@ -885,6 +1063,98 @@ mod tests {
         let wrapped = lerp_angle(PI - 0.1, -PI + 0.1, 0.5);
         assert!(wrapped.abs() > PI - 0.05);
         assert!((lerp_angle(0.0, FRAC_PI_2, 0.5) - FRAC_PI_2 * 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn decodes_all_server_errors_without_packet_collision() {
+        let cases = [
+            NetError::BadRequest,
+            NetError::ServerFull,
+            NetError::InvalidRequest,
+            NetError::EngineFailure,
+            NetError::ServerFailure,
+        ];
+        for expected in cases {
+            let bytes = wincode::serialize(&expected).unwrap();
+            assert_eq!(bytes.len(), 4);
+            match decode_server_message(&bytes) {
+                Some(DecodedMessage::Error(actual)) => assert_eq!(actual, expected),
+                _ => panic!("expected DecodedMessage::Error({expected:?})"),
+            }
+        }
+
+        let welcome = ServerPacket::Welcome {
+            nest_idx: 0,
+            map_area: 1024,
+            no_of_chunks: 1,
+            chunks_per_player: 1,
+            snapshots: Vec::new(),
+        };
+        let welcome_bytes = wincode::serialize(&welcome).unwrap();
+        assert!(matches!(
+            decode_server_message(&welcome_bytes),
+            Some(DecodedMessage::Packet(ServerPacket::Welcome { .. }))
+        ));
+
+        assert!(decode_server_message(&[0, 1]).is_none());
+    }
+
+    #[test]
+    fn server_error_transitions_respect_session_phase() {
+        let mut state = ClientState::default();
+        assert!(apply_server_error(&mut state, NetError::ServerFull));
+        assert_eq!(state.connection_state, 4);
+        assert_eq!(state.fatal_error_code, ERR_SERVER_FULL);
+
+        // Fatal errors should not be overwritten by a subsequent generic close.
+        if state.fatal_error_code == ERR_NONE {
+            state.fatal_error_code = ERR_LINK_CLOSED;
+        }
+        assert_eq!(state.fatal_error_code, ERR_SERVER_FULL);
+
+        // Non-fatal request error while live should keep the session open and bump notice_seq.
+        let mut live = ClientState {
+            connection_state: 2,
+            map_area: 1024,
+            ..Default::default()
+        };
+        assert!(!apply_server_error(&mut live, NetError::BadRequest));
+        assert_eq!(live.connection_state, 2);
+        assert_eq!(live.fatal_error_code, ERR_NONE);
+        assert_eq!(live.notice_code, ERR_BAD_REQUEST);
+        assert_eq!(live.notice_seq, 1);
+
+        // Same request error before Welcome is fatal to joining.
+        let mut joining = ClientState {
+            connection_state: 1,
+            ..Default::default()
+        };
+        assert!(apply_server_error(&mut joining, NetError::BadRequest));
+        assert_eq!(joining.connection_state, 4);
+        assert_eq!(joining.fatal_error_code, ERR_BAD_REQUEST);
+    }
+
+    #[test]
+    fn ignores_out_of_bounds_food_indices() {
+        let snapshot = forage_network::ChunkSnapshot {
+            chunk_idx: 0,
+            tick_count: 1,
+            ant_bitboards: [0u64; 16],
+            pheromone_strengths: [0; CHUNK_AREA],
+            food_quantities: vec![(CHUNK_AREA as u16 + 5, 50), (3, 12)],
+        };
+        let (_, mut chunk) = build_chunk_from_snapshot(snapshot);
+        assert_eq!(chunk.food_quantities[3], 12);
+
+        let delta = forage_network::ChunkDelta {
+            chunk_idx: 0,
+            tick_count: 2,
+            ant_bitboards: [0u64; 16],
+            pheromone_bitboards: [0u64; 16],
+            dirty_food: vec![(u16::MAX, 25), (3, 8)],
+        };
+        apply_chunk_delta(&mut chunk, delta);
+        assert_eq!(chunk.food_quantities[3], 8);
     }
 
     #[test]

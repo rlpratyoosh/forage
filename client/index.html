@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./styles.css?v=2">
 </head>
 <body>
     <canvas id="gameCanvas"></canvas>
@@ -164,11 +164,41 @@
 
     <button class="zen-restore" id="zen-restore" title="Show HUD (H)">Show HUD</button>
 
-    <div id="loading">
-        <div class="loading-ring" aria-hidden="true"></div>
-        <span id="loading-label">Synchronizing World</span>
+    <div id="error-toast" class="error-toast" role="alert" aria-live="assertive" data-tone="error" hidden>
+        <div class="toast-indicator" aria-hidden="true"></div>
+        <div class="toast-body">
+            <div class="toast-title" id="toast-title"></div>
+            <div class="toast-detail" id="toast-detail"></div>
+        </div>
+        <div class="toast-actions">
+            <button class="toast-action-btn" id="toast-reconnect-btn" hidden>Reconnect</button>
+            <button class="toast-dismiss-btn" id="toast-dismiss-btn" aria-label="Dismiss notification">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
     </div>
 
-    <script type="module" src="./js/main.js"></script>
+    <div id="loading" role="status" aria-live="polite">
+        <div class="loading-card">
+            <div class="loading-visual" aria-hidden="true">
+                <div class="loading-ring"></div>
+                <svg class="loading-error-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 8v5" />
+                    <circle cx="12" cy="16.2" r="0.8" fill="currentColor" stroke="none" />
+                </svg>
+            </div>
+            <div class="loading-copy">
+                <span id="loading-label">Synchronizing World</span>
+                <p id="loading-detail" hidden></p>
+                <span class="loading-meta" id="loading-meta" hidden></span>
+            </div>
+            <button class="loading-action" id="loading-retry-btn" hidden>Try Again</button>
+        </div>
+    </div>
+
+    <script type="module" src="./js/main.js?v=2"></script>
 </body>
 </html>
