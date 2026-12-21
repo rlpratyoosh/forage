@@ -230,14 +230,24 @@ async fn process_join(
         return false;
     };
 
-    let map_width_zeros = server_state.no_of_chunks.isqrt().trailing_zeros() as usize;
+    let map_width_chunks = server_state.no_of_chunks.isqrt() as usize;
     let territory_width = server_state.chunks_per_player.isqrt() as usize;
-    let start = (id as usize) << territory_width;
+
+    let map_shift = map_width_chunks.trailing_zeros();
+    let territory_shift = territory_width.trailing_zeros();
+
+    let tpr_shift = map_shift - territory_shift;
+    let tpr_mask = (1usize << tpr_shift) - 1;
+
+    let territory_row = (id as usize) >> tpr_shift;
+    let territory_col = (id as usize) & tpr_mask;
+
+    let start = (territory_row << (territory_shift + map_shift)) | (territory_col << territory_shift);
 
     let mut snapshot_receivers = Vec::with_capacity(territory_width * territory_width);
 
     for r in 0..territory_width {
-        let r_id = start + (r << map_width_zeros);
+        let r_id = start | (r << map_shift);
         for c in 0..territory_width {
             let chunk_id = r_id + c;
             let (snapshot_tx, snapshot_rx) = oneshot::channel();
